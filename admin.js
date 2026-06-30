@@ -3,6 +3,7 @@ import { signInWithEmailAndPassword, onAuthStateChanged, signOut, sendPasswordRe
 import { collection, getDocs, query, orderBy, doc, deleteDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
 const loginBox = document.getElementById('loginBox');
+const adminNav = document.getElementById('adminNav');
 const dashBox = document.getElementById('dashBox');
 const dataList = document.getElementById('dataList');
 const adminForm = document.getElementById('adminForm');
@@ -31,14 +32,15 @@ let loadedTeams = [];
 
 adminForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    loginStatus.innerText = "";
+    loginStatus.innerText = '';
+
     const email = document.getElementById('aEmail').value;
     const pass = document.getElementById('aPass').value;
 
     try {
         await signInWithEmailAndPassword(auth, email, pass);
-    } catch (err) {
-        loginStatus.innerText = "Érvénytelen belépési adatok!";
+    } catch {
+        loginStatus.innerText = 'Érvénytelen belépési adatok!';
     }
 });
 
@@ -51,12 +53,11 @@ modalCloseBtn.addEventListener('click', () => {
 });
 
 profileBtn.addEventListener('click', () => {
-    if (auth.currentUser) {
-        profileEmailText.innerText = auth.currentUser.email;
-        profileStatusMsg.innerText = "";
-        profileStatusMsg.className = "status-msg";
-        profileModal.classList.remove('hidden');
-    }
+    if (!auth.currentUser) return;
+    profileEmailText.innerText = auth.currentUser.email;
+    profileStatusMsg.innerText = '';
+    profileStatusMsg.className = 'status-msg';
+    profileModal.classList.remove('hidden');
 });
 
 closeProfileBtn.addEventListener('click', () => {
@@ -67,24 +68,26 @@ resetPasswordBtn.addEventListener('click', async () => {
     if (!auth.currentUser) return;
 
     resetPasswordBtn.disabled = true;
-    profileStatusMsg.innerText = "Feldolgozás...";
-    profileStatusMsg.className = "status-msg";
+    profileStatusMsg.innerText = 'Feldolgozás…';
+    profileStatusMsg.className = 'status-msg';
 
     try {
         await sendPasswordResetEmail(auth, auth.currentUser.email);
-        profileStatusMsg.className = "status-msg success";
-        profileStatusMsg.innerText = "Email elküldve a postafiókodba!";
-    } catch (err) {
-        profileStatusMsg.className = "status-msg error";
-        profileStatusMsg.innerText = "Hiba történt az email küldésekor.";
+        profileStatusMsg.className = 'status-msg success';
+        profileStatusMsg.innerText = 'Email elküldve a postafiókodba!';
+    } catch {
+        profileStatusMsg.className = 'status-msg error';
+        profileStatusMsg.innerText = 'Hiba történt az email küldésekor.';
     } finally {
         resetPasswordBtn.disabled = false;
     }
 });
 
 massEmailBtn.addEventListener('click', () => {
-    composerStatus.innerText = "";
-    composerStatus.className = "status-msg";
+    composerStatus.innerText = '';
+    composerStatus.className = 'status-msg';
+    document.getElementById('emailSubject').value = '';
+    document.getElementById('emailBody').value = '';
     composerModal.classList.remove('hidden');
 });
 
@@ -93,204 +96,194 @@ closeComposerBtn.addEventListener('click', () => {
 });
 
 targetTypeRadios.forEach(radio => {
-    radio.addEventListener('change', () => {
-        const isGame = document.querySelector('input[name="targetType"]:checked').value === 'game';
-        gameSelectGroup.classList.toggle('hidden', !isGame);
+    radio.addEventListener('change', (e) => {
+        if (e.target.value === 'game') {
+            gameSelectGroup.classList.remove('hidden');
+        } else {
+            gameSelectGroup.classList.add('hidden');
+        }
     });
 });
 
 sendMassEmailBtn.addEventListener('click', async () => {
-    const targetType = document.querySelector('input[name="targetType"]:checked').value;
     const subject = document.getElementById('emailSubject').value.trim();
     const body = document.getElementById('emailBody').value.trim();
+    let targetType = 'selected';
+
+    targetTypeRadios.forEach(r => {
+        if (r.checked) targetType = r.value;
+    });
 
     if (!subject || !body) {
-        composerStatus.className = "status-msg error";
-        composerStatus.innerText = "Töltsd ki a tárgyat és az üzenetet!";
+        composerStatus.className = 'status-msg error';
+        composerStatus.innerText = 'A tárgy és az üzenet kitöltése kötelező!';
         return;
     }
 
-    let targets = [];
+    let targetEmails = [];
 
     if (targetType === 'selected') {
-        const checkboxes = document.querySelectorAll('.team-checkbox:checked');
-        if (checkboxes.length === 0) {
-            composerStatus.className = "status-msg error";
-            composerStatus.innerText = "Jelölj ki legalább egy csapatot!";
-            return;
-        }
-        checkboxes.forEach(cb => {
-            const teamId = cb.dataset.teamId;
-            const team = loadedTeams.find(t => t.id === teamId);
-            if (team && team.captainEmail) {
-                targets.push({ email: team.captainEmail, name: team.captainName, teamName: team.teamName });
-            }
+        document.querySelectorAll('.team-checkbox:checked').forEach(cb => {
+            targetEmails.push(cb.value);
         });
-    } else {
-        const game = document.getElementById('targetGame').value;
+    } else if (targetType === 'game') {
+        const selectedGame = document.getElementById('targetGame').value;
         loadedTeams.forEach(team => {
-            if (team.game === game && team.captainEmail) {
-                targets.push({ email: team.captainEmail, name: team.captainName, teamName: team.teamName });
+            if (team.game === selectedGame && team.captainEmail) {
+                targetEmails.push(team.captainEmail);
             }
         });
     }
 
-    if (targets.length === 0) {
-        composerStatus.className = "status-msg error";
-        composerStatus.innerText = "Nincs elérhető célcím a kiválasztott feltételek alapján.";
+    targetEmails = [...new Set(targetEmails)].filter(email => email && email !== 'Nincs megadva');
+
+    if (targetEmails.length === 0) {
+        composerStatus.className = 'status-msg error';
+        composerStatus.innerText = 'Nincs kiválasztva érvényes email cím!';
         return;
     }
 
     sendMassEmailBtn.disabled = true;
-    composerStatus.className = "status-msg";
-    composerStatus.innerText = `Küldés folyamatban (0/${targets.length})...`;
-
-    let successCount = 0;
-
-    for (let i = 0; i < targets.length; i++) {
-        const t = targets[i];
-        try {
-            await fetch('send_custom_email.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    to_email: t.email,
-                    to_name: t.name,
-                    team_name: t.teamName,
-                    subject: subject,
-                    body: body
-                })
-            });
-            successCount++;
-        } catch (err) {
-        }
-        composerStatus.innerText = `Küldés folyamatban (${i + 1}/${targets.length})...`;
-    }
-
-    sendMassEmailBtn.disabled = false;
-    composerStatus.className = successCount === targets.length ? "status-msg success" : "status-msg error";
-    composerStatus.innerText = `${successCount}/${targets.length} email sikeresen elküldve.`;
-});
-
-onAuthStateChanged(auth, async (user) => {
-    if (user) {
-        loginBox.classList.add('hidden');
-        dashBox.classList.remove('hidden');
-        await loadRegistrations();
-    } else {
-        loginBox.classList.remove('hidden');
-        dashBox.classList.add('hidden');
-        dataList.innerHTML = "";
-        loadedTeams = [];
-    }
-});
-
-async function loadRegistrations() {
-    dataList.innerHTML = "<p style='color:var(--text-muted);text-align:center;padding:20px 0;'>Betöltés...</p>";
-    loadedTeams = [];
+    sendMassEmailBtn.innerText = 'Küldés folyamatban…';
+    composerStatus.className = 'status-msg';
+    composerStatus.innerText = `Küldés ${targetEmails.length} címre…`;
 
     try {
-        const q = query(collection(db, "registrations"), orderBy("timestamp", "desc"));
-        const snapshot = await getDocs(q);
+        const response = await fetch('send_custom_email.php', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ emails: targetEmails, subject, message: body })
+        });
 
-        if (snapshot.empty) {
-            dataList.innerHTML = "<p style='color:var(--text-muted);text-align:center;padding:20px 0;'>Még nem érkezett jelentkezés.</p>";
+        const result = await response.json();
+
+        if (result.status === 'success') {
+            composerStatus.className = 'status-msg success';
+            composerStatus.innerText = 'Az üzenetek sikeresen elküldve!';
+            setTimeout(() => {
+                composerModal.classList.add('hidden');
+                sendMassEmailBtn.disabled = false;
+                sendMassEmailBtn.innerText = 'Levél küldése';
+            }, 2000);
+        } else {
+            throw new Error('server error');
+        }
+    } catch {
+        composerStatus.className = 'status-msg error';
+        composerStatus.innerText = 'Hiba történt a küldés során!';
+        sendMassEmailBtn.disabled = false;
+        sendMassEmailBtn.innerText = 'Levél küldése';
+    }
+});
+
+onAuthStateChanged(auth, user => {
+    if (user) {
+        loginBox.classList.add('hidden');
+        adminNav.classList.remove('hidden');
+        dashBox.classList.remove('hidden');
+        document.body.style.paddingTop = '64px';
+        fetchData();
+    } else {
+        loginBox.classList.remove('hidden');
+        adminNav.classList.add('hidden');
+        dashBox.classList.add('hidden');
+        document.body.style.paddingTop = '';
+        dataList.innerHTML = '';
+        adminForm.reset();
+        profileModal.classList.add('hidden');
+        composerModal.classList.add('hidden');
+    }
+});
+
+async function fetchData() {
+    dataList.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:40px 0;">Adatok szinkronizálása…</p>';
+
+    try {
+        const q = query(collection(db, 'registrations'), orderBy('timestamp', 'desc'));
+        const snap = await getDocs(q);
+        dataList.innerHTML = '';
+        loadedTeams = [];
+
+        if (snap.empty) {
+            dataList.innerHTML = '<p style="color:var(--text-muted);text-align:center;padding:40px 0;">Még nincs jelentkező.</p>';
             return;
         }
 
-        dataList.innerHTML = "";
+        snap.forEach(documentSnapshot => {
+            const d = documentSnapshot.data();
+            const docId = documentSnapshot.id;
+            const players = d.players || [];
 
-        snapshot.forEach(docSnap => {
-            const data = docSnap.data();
-            const id = docSnap.id;
-            const captain = data.players && data.players[0] ? data.players[0] : null;
-            const captainEmail = captain && captain.email ? captain.email : null;
-            const captainName = captain ? captain.name : "";
+            const captainEmail = players[0]?.email || 'Nincs megadva';
+            loadedTeams.push({ id: docId, teamName: d.teamName, game: d.game, captainEmail });
 
-            loadedTeams.push({
-                id,
-                teamName: data.teamName,
-                game: data.game,
-                captainEmail,
-                captainName,
-                players: data.players || []
-            });
-
-            const dateStr = data.timestamp ? new Date(data.timestamp.seconds * 1000).toLocaleString('hu-HU') : "—";
-
-            let rows = "";
-            (data.players || []).forEach((p, idx) => {
+            let rows = '';
+            players.forEach((player, idx) => {
                 const isCaptain = idx === 0;
-                const emailCell = isCaptain && captainEmail
-                    ? `<td><button class="btn-delete" style="border-color:rgba(155,93,229,0.4);color:#9b5de5;" data-email="${captainEmail}">Email</button></td>`
-                    : `<td></td>`;
                 rows += `
-                    <tr class="${isCaptain ? 'captain-row' : ''}">
-                        <td>${p.name || "—"}${isCaptain ? ' ★' : ''}</td>
-                        <td>${p.className || "—"}</td>
-                        <td>${p.ingame || "—"}</td>
-                        ${emailCell}
-                    </tr>`;
+                    <tr${isCaptain ? ' class="captain-row"' : ''}>
+                        <td>${idx + 1}</td>
+                        <td>${player.name}${isCaptain ? ' <small>(K)</small>' : ''}</td>
+                        <td>${player.className}</td>
+                        <td>${player.ingame || '–'}</td>
+                    </tr>
+                `;
             });
+
+            const tStr = d.timestamp ? d.timestamp.toDate().toLocaleString('hu-HU') : '–';
 
             const card = document.createElement('div');
             card.className = 'admin-team-card';
             card.innerHTML = `
                 <div class="admin-team-header">
                     <h3>
-                        <input type="checkbox" class="team-checkbox" data-team-id="${id}">
-                        <span class="clickable-team" data-team-id="${id}">${data.teamName || id}</span>
-                        <span class="game-tag">${data.game || "?"}</span>
-                        <span class="date-tag">${dateStr}</span>
+                        <input type="checkbox" class="team-checkbox" value="${captainEmail}" title="Kijelölés email küldéshez">
+                        <span class="clickable-team" data-email="${captainEmail}">${d.teamName}</span>
+                        <span class="date-tag">${tStr}</span>
                     </h3>
                     <div class="header-controls">
-                        <button class="btn-delete" data-delete-id="${id}">Törlés</button>
+                        <span class="game-tag">${d.game}</span>
+                        <button class="btn-delete" data-id="${docId}">Törlés</button>
                     </div>
                 </div>
                 <div class="table-responsive">
                     <table class="admin-table">
                         <thead>
                             <tr>
+                                <th>#</th>
                                 <th>Név</th>
                                 <th>Osztály</th>
-                                <th>In-game név</th>
-                                <th>Email</th>
+                                <th>In-Game Név</th>
                             </tr>
                         </thead>
                         <tbody>${rows}</tbody>
                     </table>
                 </div>
             `;
-
-            card.querySelector('.clickable-team').addEventListener('click', () => {
-                if (captainEmail) {
-                    modalEmailText.innerText = captainEmail;
-                    emailModal.classList.remove('hidden');
-                }
-            });
-
-            card.querySelector('[data-delete-id]').addEventListener('click', async () => {
-                if (!confirm(`Törlöd a(z) "${data.teamName}" csapatot?`)) return;
-                try {
-                    await deleteDoc(doc(db, "registrations", id));
-                    card.remove();
-                    loadedTeams = loadedTeams.filter(t => t.id !== id);
-                } catch (err) {
-                    alert("Hiba a törlés során.");
-                }
-            });
-
-            const emailBtn = card.querySelector('[data-email]');
-            if (emailBtn) {
-                emailBtn.addEventListener('click', () => {
-                    modalEmailText.innerText = captainEmail;
-                    emailModal.classList.remove('hidden');
-                });
-            }
-
             dataList.appendChild(card);
         });
-    } catch (err) {
-        dataList.innerHTML = "<p style='color:var(--red);text-align:center;padding:20px 0;'>Hiba az adatok betöltésekor.</p>";
+
+        document.querySelectorAll('.clickable-team').forEach(el => {
+            el.addEventListener('click', (e) => {
+                modalEmailText.innerText = e.target.getAttribute('data-email');
+                emailModal.classList.remove('hidden');
+            });
+        });
+
+        document.querySelectorAll('.btn-delete').forEach(btn => {
+            btn.addEventListener('click', async (e) => {
+                if (!confirm('Biztosan törölni szeretnéd ezt a jelentkezést?')) return;
+                const id = e.target.getAttribute('data-id');
+                try {
+                    await deleteDoc(doc(db, 'registrations', id));
+                    fetchData();
+                } catch {
+                    alert('Hiba történt a törlés során!');
+                }
+            });
+        });
+
+    } catch {
+        dataList.innerHTML = '<p class="status-msg error" style="text-align:center;padding:40px 0;">Adatbázis hiba történt.</p>';
     }
 }

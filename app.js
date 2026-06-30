@@ -5,22 +5,33 @@ import { isNameBlocked } from './blocklist.js';
 const regForm = document.getElementById('regForm');
 const submitBtn = document.getElementById('submitBtn');
 const statusMessage = document.getElementById('statusMessage');
+const stepDots = document.querySelectorAll('.step-dot');
+
+if (!regForm) throw new Error('Registration form not found.');
+
+function resetStepDots() {
+    stepDots.forEach((dot, i) => {
+        dot.classList.remove('active', 'done');
+        if (i === 0) dot.classList.add('active');
+    });
+}
 
 regForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+
     submitBtn.disabled = true;
-    submitBtn.innerText = "Feldolgozás...";
-    statusMessage.className = "status-msg";
-    statusMessage.innerText = "";
+    submitBtn.innerText = 'Feldolgozás…';
+    statusMessage.className = 'status-msg';
+    statusMessage.innerText = '';
 
     const teamNameInput = document.getElementById('teamName').value.trim();
     const gameInput = document.getElementById('game').value;
 
     if (isNameBlocked(teamNameInput)) {
-        statusMessage.className = "status-msg error";
-        statusMessage.innerText = "Ez a csapatnév nem engedélyezett!";
+        statusMessage.className = 'status-msg error';
+        statusMessage.innerText = 'Ez a csapatnév nem engedélyezett!';
         submitBtn.disabled = false;
-        submitBtn.innerText = "Jelentkezés leadása";
+        submitBtn.innerText = 'Jelentkezés leadása ✓';
         return;
     }
 
@@ -31,8 +42,8 @@ regForm.addEventListener('submit', async (e) => {
         players: []
     };
 
-    let captainEmail = "";
-    let captainName = "";
+    let captainEmail = '';
+    let captainName = '';
 
     for (let i = 1; i <= 5; i++) {
         const playerData = {
@@ -51,11 +62,11 @@ regForm.addEventListener('submit', async (e) => {
     }
 
     const safeGame = gameInput.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const safeTeam = teamNameInput.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]/g, '');
+    const safeTeam = teamNameInput.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
     const customDocId = `${safeGame}_${safeTeam}`;
 
     try {
-        await setDoc(doc(db, "registrations", customDocId), teamData);
+        await setDoc(doc(db, 'registrations', customDocId), teamData);
 
         if (captainEmail) {
             const templateParams = {
@@ -63,40 +74,47 @@ regForm.addEventListener('submit', async (e) => {
                 to_name: captainName,
                 team_name: teamNameInput,
                 game_name: gameInput,
-                p1_name: teamData.players[0].name,
-                p1_class: teamData.players[0].className,
-                p2_name: teamData.players[1].name,
-                p2_class: teamData.players[1].className,
-                p3_name: teamData.players[2].name,
-                p3_class: teamData.players[2].className,
-                p4_name: teamData.players[3].name,
-                p4_class: teamData.players[3].className,
-                p5_name: teamData.players[4].name,
-                p5_class: teamData.players[4].className
+                p1_name: document.getElementById('pName_1').value,
+                p1_class: document.getElementById('pClass_1').value,
+                p2_name: document.getElementById('pName_2').value,
+                p2_class: document.getElementById('pClass_2').value,
+                p3_name: document.getElementById('pName_3').value,
+                p3_class: document.getElementById('pClass_3').value,
+                p4_name: document.getElementById('pName_4').value,
+                p4_class: document.getElementById('pClass_4').value,
+                p5_name: document.getElementById('pName_5').value,
+                p5_class: document.getElementById('pClass_5').value
             };
 
-            await fetch('send_email.php', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(templateParams)
-            });
+            try {
+                await fetch('send_email.php', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(templateParams)
+                });
+            } catch {
+                // email hiba nem akadályozza meg a sikeres regisztrációt
+            }
         }
 
         document.querySelectorAll('.form-step').forEach(step => step.classList.remove('active'));
         document.querySelector('.form-step').classList.add('active');
+        resetStepDots();
 
-        statusMessage.className = "status-msg success";
-        statusMessage.innerText = "Sikeresen leadtad a jelentkezést!";
+        statusMessage.className = 'status-msg success';
+        statusMessage.innerText = 'Sikeresen leadtad a jelentkezést!';
         regForm.reset();
+
     } catch (err) {
-        statusMessage.className = "status-msg error";
+        statusMessage.className = 'status-msg error';
+
         if (err.code === 'permission-denied') {
-            statusMessage.innerText = "Ezzel a névvel már regisztráltak ebben a játékban!";
+            statusMessage.innerText = 'Ezzel a névvel már regisztráltak ebben a játékban!';
         } else {
-            statusMessage.innerText = "Hiba történt a szerverrel való kommunikációban.";
+            statusMessage.innerText = 'Hiba történt a szerverrel való kommunikációban.';
         }
     } finally {
         submitBtn.disabled = false;
-        submitBtn.innerText = "Jelentkezés leadása";
+        submitBtn.innerText = 'Jelentkezés leadása ✓';
     }
 });
